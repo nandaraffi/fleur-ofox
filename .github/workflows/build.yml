@@ -45,12 +45,126 @@ jobs:
           FOX="$HOME/fox_${{ github.event.inputs.MANIFEST_BRANCH }}"
           mkdir -p "$FOX/device/xiaomi"
           cp -r "$GITHUB_WORKSPACE/device/xiaomi/fleur" "$FOX/device/xiaomi/fleur"
-          # Tambalan kompatibilitas Android 14 (variabel obsolete + versi palsu yang ditolak cek CTS)
-          sed -i '/BOARD_BUILD_SYSTEM_ROOT_IMAGE/d;/TARGET_USES_64_BIT_BINDER/d;/PLATFORM_VERSION/d' "$FOX/device/xiaomi/fleur/BoardConfig.mk"
+          # Tambalan kompatibilitas Android 14 (variabel obsolete; versi palsu tinggi untuk keymaster, tanpa LAST_STABLE yang ditolak cek CTS)
+          sed -i '/BOARD_BUILD_SYSTEM_ROOT_IMAGE/d;/TARGET_USES_64_BIT_BINDER/d;/PLATFORM_VERSION_LAST_STABLE/d;s/^PLATFORM_VERSION := .*/PLATFORM_VERSION := 18.1.0/' "$FOX/device/xiaomi/fleur/BoardConfig.mk"
           # Kecerahan layar: TWRP wajib punya TW_MAX_BRIGHTNESS bila TW_BRIGHTNESS_PATH diisi
           sed -i 's/^TW_DEFAULT_BRIGHTNESS := .*/TW_MAX_BRIGHTNESS := 2047\nTW_DEFAULT_BRIGHTNESS := 1200/' "$FOX/device/xiaomi/fleur/BoardConfig.mk"
           # bootimg.py: boot.img hasil build OrangeFox berheader v0, jadi cek 'harus v2' dibuang
           sed -i '/if ver != 2:/{N;d}' "$GITHUB_WORKSPACE/tools/bootimg.py"
+
+      - name: Pasang file dekripsi (blob vendor, rc, vintf, flag, fstab)
+        run: |
+          FOX="$HOME/fox_${{ github.event.inputs.MANIFEST_BRANCH }}"
+          T="$FOX/device/xiaomi/fleur"
+          BLOB=$(ls "$GITHUB_WORKSPACE"/vendor-dekripsi* 2>/dev/null | head -1)
+          [ -n "$BLOB" ] || { echo "File vendor-dekripsi*.tar.gz belum diunggah ke root repo"; exit 1; }
+          echo "Memakai blob: $BLOB"
+          rm -rf /tmp/vd && mkdir -p /tmp/vd
+          tar xzf "$BLOB" -C /tmp/vd
+          SRCV=/tmp/vd/vendor-dekripsi/files/vendor
+          mkdir -p "$T/recovery/root/vendor/etc/vintf"
+          cp -a "$SRCV/bin" "$T/recovery/root/vendor/"
+          cp -a "$SRCV/lib64" "$T/recovery/root/vendor/"
+          chmod -R a+rX "$T/recovery/root/vendor"
+          chmod 755 "$T"/recovery/root/vendor/bin/* "$T"/recovery/root/vendor/bin/hw/*
+          find "$T/recovery/root/vendor" -type f | sort
+          # rc startup layanan TEE/keymaster/gatekeeper
+          cat > "$T/recovery/root/init.recovery.mt6781.rc" <<'EOF'
+          # Dekripsi /data - POCO M4 Pro 4G (fleur)
+          # TEE Microtrust (teei_daemon) + keymaster 4.1 beanpod + gatekeeper 1.0 beanpod
+
+          on early-init
+              setprop ro.hardware.gatekeeper beanpod
+
+          on fs
+              mkdir /mnt/vendor 0755 root root
+              mkdir /mnt/vendor/persist 0771 system system
+              wait /dev/block/by-name/persist 5
+              mount ext4 /dev/block/by-name/persist /mnt/vendor/persist nosuid nodev noatime
+              mkdir /mnt/vendor/persist/rpmb 0771 system system
+
+          service teei_daemon /vendor/bin/teei_daemon \
+              -r 020b0000000000000000000000000000 \
+              -r 020f0000000000000000000000000000 \
+              -r 06090000000000000000000000000000 \
+              -r 05120000000000000000000000000000 \
+              -r 40188311faf343488db888ad39496f9a \
+              -r 07060000000000000000000000007169 \
+              -r 4be4f7dc1f2c11e5b5f7727283247c7f \
+              -r 9073f03a9618383bb1856eb3f990babd \
+              -r 08050000000000000000000000003419 \
+              -r 5020170115e016302017012521300000 \
+              -r 0f5eed3c3b5a47afacca69a84bf0efad \
+              -r 07407000000000000000000000000000 \
+              -r 05160000000000000000000000000000 \
+              -r 91dba524a6e24909acc48abd7163121a \
+              -r 08070000000000000000000000008270 \
+              -r 09080000000000000000000000009381 \
+              -t 08030000000000000000000000000000 \
+              -t 85f630e0f0964c5fa2cc268ce04e3da3 \
+              -t 98fb95bcb4bf42d26473eae48690d7ea \
+              -t 7b66512021214487ba710a51d7ea78fe \
+              -t 09010000000000000000000000000000
+              user root
+              group root
+              seclabel u:r:recovery:s0
+              disabled
+
+          service keymaster-4-1-beanpod /vendor/bin/hw/android.hardware.keymaster@4.1-service.beanpod
+              interface android.hardware.keymaster@4.0::IKeymasterDevice default
+              interface android.hardware.keymaster@4.1::IKeymasterDevice default
+              user root
+              group root drmrpc
+              disabled
+              seclabel u:r:recovery:s0
+
+          service gatekeeper-1-0 /vendor/bin/hw/android.hardware.gatekeeper@1.0-service
+              interface android.hardware.gatekeeper@1.0::IGatekeeper default
+              user root
+              group root
+              disabled
+              seclabel u:r:recovery:s0
+
+          on property:hwservicemanager.ready=true
+              start teei_daemon
+              start keymaster-4-1-beanpod
+              start gatekeeper-1-0
+          EOF
+          # manifest VINTF agar hwservicemanager menerima HAL ini
+          cat > "$T/recovery/root/vendor/etc/vintf/manifest.xml" <<'EOF'
+          <manifest version="2.0" type="device">
+              <hal format="hidl">
+                  <name>android.hardware.gatekeeper</name>
+                  <transport>hwbinder</transport>
+                  <version>1.0</version>
+                  <interface>
+                      <name>IGatekeeper</name>
+                      <instance>default</instance>
+                  </interface>
+              </hal>
+              <hal format="hidl">
+                  <name>android.hardware.keymaster</name>
+                  <transport>hwbinder</transport>
+                  <version>4.1</version>
+                  <interface>
+                      <name>IKeymasterDevice</name>
+                      <instance>default</instance>
+                  </interface>
+              </hal>
+          </manifest>
+          EOF
+          # aktifkan dekripsi di BoardConfig
+          cat >> "$T/BoardConfig.mk" <<'EOF'
+
+          TW_INCLUDE_CRYPTO := true
+          TW_INCLUDE_CRYPTO_FBE := true
+          TW_INCLUDE_FBE_METADATA_DECRYPT := true
+          TW_USE_FSCRYPT_POLICY := 2
+          EOF
+          # fstab: SD card dan OTG memakai nama block device nyata
+          sed -i 's#^/external_sd .*#/external_sd auto /dev/block/mmcblk0p1 /dev/block/mmcblk0 flags=display="MicroSD";storage;wipeingui;removable#' "$T/recovery.fstab"
+          sed -i 's#^/usbotg .*#/usbotg auto /dev/block/sdd1 /dev/block/sdd flags=display="USB OTG";storage;wipeingui;removable#' "$T/recovery.fstab"
+          grep -nE '^/(external_sd|usbotg|data)' "$T/recovery.fstab"
 
       - name: Build OrangeFox
         run: |
