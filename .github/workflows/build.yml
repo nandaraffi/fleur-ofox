@@ -49,13 +49,27 @@ jobs:
       - name: Build OrangeFox
         run: |
           FOX="$HOME/fox_${{ github.event.inputs.MANIFEST_BRANCH }}"
+          MAKEFILE="${{ github.event.inputs.MAKEFILE_NAME }}"
           cd "$FOX"
           set +e
           source build/envsetup.sh
-          set -e
           export ALLOW_MISSING_DEPENDENCIES=true
           export LC_ALL=C
-          lunch ${{ github.event.inputs.MAKEFILE_NAME }}-eng
+          echo "== release config yang tersedia =="
+          ls build/release/release_configs 2>/dev/null | head -50
+          OK=0
+          for REL in ap2a ap1a ap3a ap4a trunk_staging; do
+            COMBO="${MAKEFILE}-${REL}-eng"
+            echo "== coba lunch $COMBO =="
+            lunch "$COMBO"
+            if [ "$TARGET_PRODUCT" = "$MAKEFILE" ]; then OK=1; break; fi
+          done
+          if [ "$OK" != 1 ]; then
+            echo "Semua kombinasi lunch gagal"
+            exit 1
+          fi
+          set -e
+          echo "== lunch berhasil: $COMBO =="
           mka adbd bootimage -j"$(nproc --all)"
 
       - name: Repack ke boot-fox-fleur.img (kernel+header stok, ramdisk OrangeFox)
