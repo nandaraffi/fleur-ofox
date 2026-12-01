@@ -40,14 +40,18 @@ jobs:
           cd sync
           ./orangefox_sync.sh --branch ${{ github.event.inputs.MANIFEST_BRANCH }} --path "$HOME/fox_${{ github.event.inputs.MANIFEST_BRANCH }}"
 
-      - name: Pasang device tree fleur
+      - name: Pasang dan tambal device tree fleur
         run: |
           FOX="$HOME/fox_${{ github.event.inputs.MANIFEST_BRANCH }}"
           mkdir -p "$FOX/device/xiaomi"
           cp -r "$GITHUB_WORKSPACE/device/xiaomi/fleur" "$FOX/device/xiaomi/fleur"
+          # Tambalan kompatibilitas Android 14 (variabel obsolete/deprecated)
+          sed -i '/BOARD_BUILD_SYSTEM_ROOT_IMAGE/d;/TARGET_USES_64_BIT_BINDER/d' "$FOX/device/xiaomi/fleur/BoardConfig.mk"
 
       - name: Build OrangeFox
         run: |
+          mkdir -p "$GITHUB_WORKSPACE/log"
+          exec > >(tee -a "$GITHUB_WORKSPACE/log/build.log") 2>&1
           FOX="$HOME/fox_${{ github.event.inputs.MANIFEST_BRANCH }}"
           MAKEFILE="${{ github.event.inputs.MAKEFILE_NAME }}"
           cd "$FOX"
@@ -55,21 +59,15 @@ jobs:
           source build/envsetup.sh
           export ALLOW_MISSING_DEPENDENCIES=true
           export LC_ALL=C
-          echo "== release config yang tersedia =="
-          ls build/release/release_configs 2>/dev/null | head -50
-          OK=0
-          for REL in ap2a ap1a ap3a ap4a trunk_staging; do
-            COMBO="${MAKEFILE}-${REL}-eng"
-            echo "== coba lunch $COMBO =="
-            lunch "$COMBO"
-            if [ "$TARGET_PRODUCT" = "$MAKEFILE" ]; then OK=1; break; fi
-          done
-          if [ "$OK" != 1 ]; then
-            echo "Semua kombinasi lunch gagal"
+          COMBO="${MAKEFILE}-ap2a-eng"
+          echo "== lunch $COMBO =="
+          lunch "$COMBO"
+          if [ "$TARGET_PRODUCT" != "$MAKEFILE" ]; then
+            echo "lunch gagal, lihat error PERTAMA di atas"
             exit 1
           fi
           set -e
-          echo "== lunch berhasil: $COMBO =="
+          set -o pipefail
           mka adbd bootimage -j"$(nproc --all)"
 
       - name: Repack ke boot-fox-fleur.img (kernel+header stok, ramdisk OrangeFox)
@@ -97,3 +95,11 @@ jobs:
           name: orangefox-fleur
           path: hasil/*.img
           if-no-files-found: error
+
+      - name: Unggah log build (selalu)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: log-build
+          path: log/build.log
+          if-no-files-found: ignore
