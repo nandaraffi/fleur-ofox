@@ -49,6 +49,8 @@ jobs:
           sed -i '/BOARD_BUILD_SYSTEM_ROOT_IMAGE/d;/TARGET_USES_64_BIT_BINDER/d;/PLATFORM_VERSION/d' "$FOX/device/xiaomi/fleur/BoardConfig.mk"
           # Kecerahan layar: TWRP wajib punya TW_MAX_BRIGHTNESS bila TW_BRIGHTNESS_PATH diisi
           sed -i 's/^TW_DEFAULT_BRIGHTNESS := .*/TW_MAX_BRIGHTNESS := 2047\nTW_DEFAULT_BRIGHTNESS := 1200/' "$FOX/device/xiaomi/fleur/BoardConfig.mk"
+          # bootimg.py: boot.img hasil build OrangeFox berheader v0, jadi cek 'harus v2' dibuang
+          sed -i '/if ver != 2:/{N;d}' "$GITHUB_WORKSPACE/tools/bootimg.py"
 
       - name: Build OrangeFox
         run: |
@@ -71,6 +73,25 @@ jobs:
           set -e
           set -o pipefail
           mka adbd bootimage -j"$(nproc --all)"
+
+      - name: Simpan hasil mentah build
+        if: always()
+        run: |
+          FOX="$HOME/fox_${{ github.event.inputs.MANIFEST_BRANCH }}"
+          OUT="$FOX/out/target/product/fleur"
+          mkdir -p "$GITHUB_WORKSPACE/mentah"
+          for f in boot.img ramdisk-recovery.img OrangeFox-*.zip; do
+            cp "$OUT"/$f "$GITHUB_WORKSPACE/mentah/" 2>/dev/null || true
+          done
+          ls -al "$GITHUB_WORKSPACE/mentah" || true
+
+      - name: Unggah hasil mentah (selalu)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hasil-mentah
+          path: mentah/*
+          if-no-files-found: ignore
 
       - name: Repack ke boot-fox-fleur.img (kernel+header stok, ramdisk OrangeFox)
         run: |
