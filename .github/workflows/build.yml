@@ -1,0 +1,85 @@
+name: OrangeFox fleur (POCO M4 Pro 4G)
+
+on:
+  workflow_dispatch:
+    inputs:
+      MANIFEST_BRANCH:
+        description: 'Cabang manifest OrangeFox'
+        required: true
+        default: '14.1'
+      MAKEFILE_NAME:
+        description: 'Nama makefile device'
+        required: true
+        default: 'twrp_fleur'
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout repo ini
+        uses: actions/checkout@v4
+
+      - name: Bersihkan disk runner
+        uses: rokibhasansagar/slimhub_actions@main
+
+      - name: Siapkan lingkungan build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git aria2 python3 zip unzip
+          git clone --depth 1 https://gitlab.com/OrangeFox/misc/scripts
+          cd scripts
+          sudo bash setup/android_build_env.sh
+          sed -i 's/cd -/cd ../g' setup/install_android_sdk.sh
+          sudo bash setup/install_android_sdk.sh
+
+      - name: Sync source OrangeFox
+        run: |
+          cd "$HOME"
+          git clone --depth 1 https://gitlab.com/OrangeFox/sync.git
+          cd sync
+          ./orangefox_sync.sh --branch ${{ github.event.inputs.MANIFEST_BRANCH }} --path "$HOME/fox_${{ github.event.inputs.MANIFEST_BRANCH }}"
+
+      - name: Pasang device tree fleur
+        run: |
+          FOX="$HOME/fox_${{ github.event.inputs.MANIFEST_BRANCH }}"
+          mkdir -p "$FOX/device/xiaomi"
+          cp -r "$GITHUB_WORKSPACE/device/xiaomi/fleur" "$FOX/device/xiaomi/fleur"
+
+      - name: Build OrangeFox
+        run: |
+          FOX="$HOME/fox_${{ github.event.inputs.MANIFEST_BRANCH }}"
+          cd "$FOX"
+          set +e
+          source build/envsetup.sh
+          set -e
+          export ALLOW_MISSING_DEPENDENCIES=true
+          export LC_ALL=C
+          lunch ${{ github.event.inputs.MAKEFILE_NAME }}-eng
+          mka adbd bootimage -j"$(nproc --all)"
+
+      - name: Repack ke boot-fox-fleur.img (kernel+header stok, ramdisk OrangeFox)
+        run: |
+          FOX="$HOME/fox_${{ github.event.inputs.MANIFEST_BRANCH }}"
+          OUT="$FOX/out/target/product/fleur"
+          ls -al "$OUT" || true
+          SRC=""
+          for f in "$OUT/boot.img" "$OUT/recovery.img"; do
+            [ -f "$f" ] && SRC="$f" && break
+          done
+          [ -n "$SRC" ] || { echo "Hasil build boot.img tidak ditemukan"; exit 1; }
+          mkdir -p "$GITHUB_WORKSPACE/hasil"
+          cp "$SRC" "$GITHUB_WORKSPACE/hasil/boot-mentah-build.img"
+          python3 "$GITHUB_WORKSPACE/tools/bootimg.py" repack \
+            --fox-boot "$SRC" \
+            --stock "$GITHUB_WORKSPACE/device/xiaomi/fleur/stock" \
+            --out "$GITHUB_WORKSPACE/hasil/boot-fox-fleur.img"
+          python3 "$GITHUB_WORKSPACE/tools/bootimg.py" info "$GITHUB_WORKSPACE/hasil/boot-fox-fleur.img"
+          sha256sum "$GITHUB_WORKSPACE"/hasil/*.img
+
+      - name: Unggah hasil
+        uses: actions/upload-artifact@v4
+        with:
+          name: orangefox-fleur
+          path: hasil/*.img
+          if-no-files-found: error

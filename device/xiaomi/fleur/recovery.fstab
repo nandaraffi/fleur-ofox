@@ -1,0 +1,37 @@
+# fstab recovery POCO M4 Pro 4G (fleur, MT6781) - disusun dari recovery.fstab stok
+# <mount point>  <fstype>  <device>  [device2]  <flags>
+
+# Partisi boot / firmware (A/B)
+/boot            emmc   /dev/block/by-name/boot            flags=display="Boot";slotselect;backup=1;flashimg=1
+/dtbo            emmc   /dev/block/by-name/dtbo            flags=display="DTBO";slotselect;backup=1;flashimg=1
+/vbmeta          emmc   /dev/block/by-name/vbmeta          flags=display="VBMeta";slotselect;backup=1;flashimg=1
+/vbmeta_system   emmc   /dev/block/by-name/vbmeta_system   flags=display="VBMeta System";slotselect;backup=1;flashimg=1
+/vbmeta_vendor   emmc   /dev/block/by-name/vbmeta_vendor   flags=display="VBMeta Vendor";slotselect;backup=1;flashimg=1
+/super           emmc   /dev/block/by-name/super           flags=display="Super";backup=1;flashimg=1
+
+# Dynamic partitions di dalam super
+/system          ext4   system                             flags=display="System";logical;slotselect;mounttodecrypt
+/system_ext      ext4   system_ext                         flags=display="System_ext";logical;slotselect
+/product         ext4   product                            flags=display="Product";logical;slotselect
+/vendor          erofs  vendor                             flags=display="Vendor";logical;slotselect
+/odm             erofs  odm                                flags=display="ODM";logical;slotselect
+
+# Data
+/metadata        ext4   /dev/block/by-name/metadata        flags=display="Metadata"
+/data            f2fs   /dev/block/by-name/userdata        flags=fileencryption=aes-256-xts:aes-256-cts:v2+inlinecrypt_optimized;keydirectory=/metadata/vold/metadata_encryption;fsverity;inlinecrypt
+
+# Partisi persisten MediaTek
+/persist         ext4   /dev/block/by-name/persist         flags=display="Persist";backup=1
+/nvdata          ext4   /dev/block/by-name/nvdata          flags=display="NVData";backup=1
+/nvcfg           ext4   /dev/block/by-name/nvcfg           flags=display="NVCFG";backup=1
+/protect_f       ext4   /dev/block/by-name/protect1        flags=display="Protect F";backup=1
+/protect_s       ext4   /dev/block/by-name/protect2        flags=display="Protect S";backup=1
+/nvram           emmc   /dev/block/by-name/nvram           flags=display="NVRAM";backup=1;flashimg=1
+/proinfo         emmc   /dev/block/by-name/proinfo         flags=display="Proinfo";backup=1;flashimg=1
+/seccfg          emmc   /dev/block/by-name/seccfg          flags=display="Seccfg";backup=1;flashimg=1
+/misc            emmc   /dev/block/by-name/misc
+/boot_para       emmc   /dev/block/by-name/boot_para
+
+# Penyimpanan eksternal
+/external_sd     auto   /devices/platform/externdevice*    flags=display="MicroSD";storage;wipeingui;removable
+/usbotg          auto   /devices/platform/mt_usb*          flags=display="USB OTG";storage;wipeingui;removable

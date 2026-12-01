@@ -1,0 +1,15 @@
+{
+  "kernel_addr": 1074266112,
+  "ramdisk_addr": 1204289536,
+  "second_addr": 0,
+  "tags_addr": 1271398400,
+  "page_size": 2048,
+  "header_version": 2,
+  "os_version": 570425771,
+  "name": "",
+  "cmdline": "bootopt=64S3,32N2,64N2 cgroup.memory=nokmem sysctl.kernel.sched_pelt_multiplier=4 androidboot.serialconsole=0 cgroup_disable=memory log_buf_len=1024K",
+  "extra_cmdline": "",
+  "dtb_addr": 1271398400,
+  "header_size": 1660,
+  "recovery_dtbo_size": 0
+}
