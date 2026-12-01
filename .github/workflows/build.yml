@@ -47,6 +47,8 @@ jobs:
           cp -r "$GITHUB_WORKSPACE/device/xiaomi/fleur" "$FOX/device/xiaomi/fleur"
           # Tambalan kompatibilitas Android 14 (variabel obsolete + versi palsu yang ditolak cek CTS)
           sed -i '/BOARD_BUILD_SYSTEM_ROOT_IMAGE/d;/TARGET_USES_64_BIT_BINDER/d;/PLATFORM_VERSION/d' "$FOX/device/xiaomi/fleur/BoardConfig.mk"
+          # Kecerahan layar: TWRP wajib punya TW_MAX_BRIGHTNESS bila TW_BRIGHTNESS_PATH diisi
+          sed -i 's/^TW_DEFAULT_BRIGHTNESS := .*/TW_MAX_BRIGHTNESS := 2047\nTW_DEFAULT_BRIGHTNESS := 1200/' "$FOX/device/xiaomi/fleur/BoardConfig.mk"
 
       - name: Build OrangeFox
         run: |
